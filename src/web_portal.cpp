@@ -25,7 +25,7 @@ static void formatHexBytes(const uint8_t* data, size_t len, char* out, size_t ou
     }
 }
 
-static const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
+static const char SYSTEM_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -289,6 +289,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <body>
   <header>
     <div>
+      <div style="margin-bottom:6px;"><a href="/" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#1e293b;border:1px solid var(--border);color:#93c5fd;text-decoration:none;font-size:0.75rem;font-weight:600;">&larr; Home Thermostat</a></div>
       <h1>Heil G96CTN0601714A1 &amp; Wood Boiler Controller</h1>
       <div class="subtitle">Parallel ABCD Bus Co-Controller, Protocol Analyzer &amp; Wireless Provisioning &bull; ESP32-S3-N16R8</div>
     </div>
@@ -1048,8 +1049,351 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 </body>
 </html>)rawliteral";
 
+static const char HOME_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Home Thermostat</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --warm: #fb923c;
+      --good: #10b981;
+      --target-size: 44px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow-wrap: anywhere;
+      min-height: 100dvh;
+      padding: max(16px, env(safe-area-inset-top, 0px))
+               max(16px, env(safe-area-inset-right, 0px))
+               max(24px, env(safe-area-inset-bottom, 0px))
+               max(16px, env(safe-area-inset-left, 0px));
+    }
+    .wrap {
+      max-width: 440px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .status-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .status-left { min-inline-size: 0; }
+    .status-kicker {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .status-mode {
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-align: right;
+      max-width: 58%;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--muted);
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 16px;
+    }
+    .card-title {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .room-now {
+      text-align: center;
+      padding: 6px 0 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .room-now-val {
+      font-size: 3.1rem;
+      font-weight: 700;
+      line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .room-now-lbl {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .sp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 16px;
+    }
+    .sp-btn {
+      min-inline-size: 58px;
+      min-block-size: 58px;
+      border-radius: 14px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: var(--text);
+      font-size: 1.75rem;
+      font-weight: 600;
+      line-height: 1;
+      cursor: pointer;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sp-btn:active {
+      background: #334155;
+      transform: scale(0.97);
+    }
+    .sp-center {
+      text-align: center;
+      flex: 1;
+      min-inline-size: 0;
+    }
+    .sp-val {
+      font-size: 2rem;
+      font-weight: 700;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .sp-lbl {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .save-note {
+      font-size: 0.74rem;
+      color: var(--good);
+      min-height: 1em;
+      text-align: center;
+      margin-top: 10px;
+    }
+    .boiler-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 10px;
+      text-align: center;
+    }
+    .metric-lbl {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .metric-val {
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .sys-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-block-size: var(--target-size);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      color: #93c5fd;
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      touch-action: manipulation;
+    }
+    .sys-link span.sub {
+      display: block;
+      font-size: 0.74rem;
+      font-weight: 400;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="status-bar" aria-label="Operating status">
+      <div class="status-left">
+        <div class="status-kicker">Operating Status</div>
+        <div class="status-mode" id="opMode">Loading...</div>
+      </div>
+      <div class="status-pill">
+        <span class="dot" id="stateDot"></span>
+        <span id="stateBadge">LOADING...</span>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Room thermostat">
+      <div class="card-title">
+        <span>Room Temperature</span>
+        <span id="fanBadge" style="color:#cbd5e1;">--</span>
+      </div>
+      <div class="room-now">
+        <div class="room-now-val" id="roomTemp">--.-&deg;F</div>
+        <div class="room-now-lbl">Current Room</div>
+      </div>
+      <div class="sp-row">
+        <button class="sp-btn" type="button" onclick="stepSetpoint(-0.5)" aria-label="Decrease desired room temperature">&minus;</button>
+        <div class="sp-center">
+          <div class="sp-val" id="targetTemp">--.-&deg;F</div>
+          <div class="sp-lbl">Desired Room</div>
+        </div>
+        <button class="sp-btn" type="button" onclick="stepSetpoint(0.5)" aria-label="Increase desired room temperature">+</button>
+      </div>
+      <div class="save-note" id="saveNote"></div>
+    </section>
+
+    <section class="card" aria-label="Wood boiler water temperatures">
+      <div class="card-title">
+        <span>Wood Boiler Water</span>
+        <span id="waterSource" style="color:var(--muted);">--</span>
+      </div>
+      <div class="boiler-grid">
+        <div class="metric">
+          <div class="metric-lbl">Supply</div>
+          <div class="metric-val" id="supplyTemp" style="color:var(--warm);">--.-&deg;F</div>
+        </div>
+        <div class="metric">
+          <div class="metric-lbl">Return</div>
+          <div class="metric-val" id="returnTemp">--.-&deg;F</div>
+        </div>
+        <div class="metric">
+          <div class="metric-lbl">&Delta;T</div>
+          <div class="metric-val" id="deltaTemp">--.-&deg;F</div>
+        </div>
+      </div>
+    </section>
+
+    <a class="sys-link" href="/system">
+      <div>
+        Heil G96CTN0601714A1 &amp; Wood Boiler Controller
+        <span class="sub">System details, ABCD bus analyzer, settings &amp; Wi-Fi</span>
+      </div>
+      <span aria-hidden="true" style="font-size:1.1rem;">&rarr;</span>
+    </a>
+  </main>
+
+  <script>
+    let g_comfortSp = null;
+    let g_saveTimer = null;
+    let g_holdUntil = 0;
+
+    function renderSetpoint() {
+      if (g_comfortSp === null) return;
+      document.getElementById('targetTemp').textContent = g_comfortSp.toFixed(1) + '°F';
+    }
+
+    function stepSetpoint(delta) {
+      if (g_comfortSp === null) return;
+      g_comfortSp = Math.max(55.0, Math.min(80.0, Math.round((g_comfortSp + delta) * 2) / 2));
+      g_holdUntil = Date.now() + 2500;
+      renderSetpoint();
+      document.getElementById('saveNote').textContent = 'Saving...';
+      clearTimeout(g_saveTimer);
+      g_saveTimer = setTimeout(commitSetpoint, 350);
+    }
+
+    async function commitSetpoint() {
+      try {
+        const params = new URLSearchParams({ comfort_sp: g_comfortSp.toFixed(1) });
+        const res = await fetch('/api/config?' + params.toString(), { method: 'POST' });
+        if (res.ok) {
+          document.getElementById('saveNote').textContent = 'Saved';
+          setTimeout(() => {
+            if (Date.now() >= g_holdUntil) {
+              document.getElementById('saveNote').textContent = '';
+            }
+          }, 1500);
+        } else {
+          document.getElementById('saveNote').textContent = 'Save failed';
+        }
+      } catch (e) {
+        document.getElementById('saveNote').textContent = 'Connection error';
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const d = await res.json();
+        document.getElementById('opMode').textContent = d.op_mode_name;
+        document.getElementById('stateBadge').textContent = d.ctrl_state;
+        document.getElementById('stateDot').style.background = d.led_hex || '#9ca3af';
+        document.getElementById('roomTemp').textContent = d.room_f.toFixed(1) + '°F';
+        document.getElementById('fanBadge').textContent = 'Fan: ' + d.fan_mode;
+        document.getElementById('supplyTemp').textContent = d.supply_f.toFixed(1) + '°F';
+        document.getElementById('returnTemp').textContent = d.return_f.toFixed(1) + '°F';
+        document.getElementById('deltaTemp').textContent = d.delta_t_f.toFixed(1) + '°F';
+        document.getElementById('waterSource').textContent = d.water_sim ? 'SIM' : (d.probes + ' probes');
+        if (Date.now() >= g_holdUntil) {
+          g_comfortSp = d.cfg.comfort_sp;
+          renderSetpoint();
+        }
+      } catch (e) {}
+    }
+
+    refreshStatus();
+    setInterval(refreshStatus, 2000);
+  </script>
+</body>
+</html>)rawliteral";
+
 static void handleRoot() {
-    s_server.send_P(200, "text/html", INDEX_HTML);
+    s_server.send_P(200, "text/html", HOME_HTML);
+}
+
+static void handleSystem() {
+    s_server.send_P(200, "text/html", SYSTEM_HTML);
 }
 
 static void handleCaptivePortalRedirect() {
@@ -1695,6 +2039,7 @@ static void handleApiBusProbe() {
 
 void WebPortal::begin() {
     s_server.on("/", HTTP_GET, handleRoot);
+    s_server.on("/system", HTTP_GET, handleSystem);
     s_server.on("/api/status", HTTP_GET, handleApiStatus);
     s_server.on("/api/config", HTTP_ANY, handleApiConfig);
     s_server.on("/api/sim", HTTP_ANY, handleApiSim);
