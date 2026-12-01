@@ -45,6 +45,7 @@ public:
     void updateConfig(const ControllerConfig& newCfg, bool saveToNvs = true);
 
     ControllerState getState() const { return m_state; }
+    AbcdFanMode     getActiveWoodFanSpeed() const { return m_activeWoodFanSpeed; }
     bool            isBoilerHotLatched() const { return m_boilerHotLatched; }
     const char*     getStateName() const;
     const char*     getOpModeName() const;
@@ -61,10 +62,12 @@ private:
 
     ControllerConfig m_config{};
     ControllerState  m_state               = ControllerState::MONITOR_ONLY;
+    AbcdFanMode      m_activeWoodFanSpeed  = AbcdFanMode::AUTO;
     bool             m_boilerHotLatched    = false;
     bool             m_woodOverrideActive  = false;
     uint32_t         m_lastEvalMs          = 0;
     uint32_t         m_stateEnteredMs      = 0;
+    uint32_t         m_woodStageChangedMs  = 0;
 };
 
 extern FurnaceController g_controller;

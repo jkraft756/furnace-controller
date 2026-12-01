@@ -65,6 +65,8 @@ struct AbcdFrameRecord {
 struct AbcdTelemetry {
     float        room_temp_f;
     bool         room_temp_valid;
+    float        outdoor_temp_f;
+    bool         outdoor_temp_valid;
     float        ion_heat_setpoint_f;
     bool         ion_heat_sp_valid;
     AbcdFanMode  ion_fan_mode;
@@ -103,7 +105,7 @@ public:
     void setTxEnabled(bool enabled);
     bool isTxEnabled() const { return m_stats.tx_enabled; }
 
-    void setSimBusEnabled(bool enabled) { m_stats.sim_bus_enabled = enabled; }
+    void setSimBusEnabled(bool enabled);
     bool isSimBusEnabled() const { return m_stats.sim_bus_enabled; }
 
     void setUartPins(int8_t rxPin, int8_t txPin);
@@ -113,8 +115,9 @@ public:
 
     void clearCaptureBuffer();
 
-    // Update simulated room temp and/or Ion thermostat setpoint for desk testing
+    // Update simulated room temp, outdoor temp, and/or Ion thermostat setpoint for desk testing
     void setSimulatedRoomTempF(float tempF);
+    void setSimulatedOutdoorTempF(float tempF);
     void setSimulatedIonSetpointF(float setpointF);
 
     // Inject a realistic sequence of Ion Thermostat <-> Heil G96CTN0601714A1 frames

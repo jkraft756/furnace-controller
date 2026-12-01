@@ -107,6 +107,8 @@ void AbcdBusDriver::begin() {
 
     m_telemetry.room_temp_f             = savedRoomF;
     m_telemetry.room_temp_valid         = false;
+    m_telemetry.outdoor_temp_f          = 0.0f;
+    m_telemetry.outdoor_temp_valid      = false;
     m_telemetry.ion_heat_setpoint_f     = 70.0f;
     m_telemetry.ion_heat_sp_valid       = false;
     m_telemetry.ion_fan_mode            = AbcdFanMode::AUTO;
@@ -232,9 +234,25 @@ void AbcdBusDriver::updateSimulatedFurnaceStage() {
     }
 }
 
+void AbcdBusDriver::setSimBusEnabled(bool enabled) {
+    m_stats.sim_bus_enabled = enabled;
+    if (enabled) {
+        m_telemetry.outdoor_temp_f     = 30.0f;
+        m_telemetry.outdoor_temp_valid = true;
+    } else {
+        m_telemetry.outdoor_temp_f     = 0.0f;
+        m_telemetry.outdoor_temp_valid = false;
+    }
+}
+
 void AbcdBusDriver::setSimulatedRoomTempF(float tempF) {
     m_telemetry.room_temp_f = tempF;
     updateSimulatedFurnaceStage();
+}
+
+void AbcdBusDriver::setSimulatedOutdoorTempF(float tempF) {
+    m_telemetry.outdoor_temp_f     = tempF;
+    m_telemetry.outdoor_temp_valid = true;
 }
 
 void AbcdBusDriver::setSimulatedIonSetpointF(float setpointF) {
@@ -621,6 +639,21 @@ void AbcdBusDriver::decodeAndRecordFrame(const uint8_t* buf, size_t len, bool is
                 snprintf(rec.summary, sizeof(rec.summary),
                          "Heil ECM Motor (00:03:16): Stg=%u | %u CFM @ %u RPM",
                          (unsigned)activeStg, (unsigned)targetCfm, (unsigned)blowerRpm);
+            }
+        }
+        // Table 00:03:1E -> Outdoor Air Temperature (tenths of °F, signed 16-bit big-endian)
+        else if (rec.table_id[0] == 0x00 && rec.table_id[1] == 0x03 && rec.table_id[2] == 0x1E) {
+            if (rec.func == FUNC_READ) {
+                snprintf(rec.summary, sizeof(rec.summary), "Poll Outdoor Temp (00:03:1E)");
+            } else if (rec.func == FUNC_ACK_RESPONSE && payloadLen >= 2) {
+                const int16_t rawTenths = static_cast<int16_t>((static_cast<uint16_t>(payload[0]) << 8) | payload[1]);
+                const float oatF = rawTenths / 10.0f;
+                if (oatF >= -60.0f && oatF <= 140.0f) {
+                    m_telemetry.outdoor_temp_f     = oatF;
+                    m_telemetry.outdoor_temp_valid = true;
+                    m_telemetry.last_update_ms     = rec.timestamp_ms;
+                }
+                snprintf(rec.summary, sizeof(rec.summary), "Outdoor Temp (00:03:1E): %.1fF", oatF);
             }
         }
         // Table 00:3B:01 -> Zone 1 Fan Mode & Heat Setpoint Configuration

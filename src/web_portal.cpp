@@ -321,6 +321,11 @@ static const char SYSTEM_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         <div class="pill" id="ionSpStatus">--</div>
       </div>
       <div class="card">
+        <div class="label">Outdoor Temp</div>
+        <div class="value" id="outdoorTemp">-- °F</div>
+        <div class="subvalue" id="outdoorSource">ABCD 00:03:1E</div>
+      </div>
+      <div class="card">
         <div class="label">Heil G96CTN ECM Blower</div>
         <div class="value" id="fanMode">--</div>
         <div class="subvalue" id="cfmRpm">-- CFM &bull; -- RPM</div>
@@ -368,6 +373,7 @@ static const char SYSTEM_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         <div class="form-row">
           <label for="cfgFanSpeed">Hydronic Heating ECM Blower Speed</label>
           <select id="cfgFanSpeed">
+            <option value="0">AUTO (3-Stage Comfort: LOW / MED / HIGH)</option>
             <option value="1">LOW (413 CFM / 563 RPM / ~54W)</option>
             <option value="2">MED (667 CFM / 635 RPM / ~197W)</option>
             <option value="3">HIGH (1,050 CFM / 767 RPM / ~565W)</option>
@@ -684,6 +690,11 @@ static const char SYSTEM_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         document.getElementById('roomTemp').textContent = d.room_f.toFixed(1) + ' °F';
         document.getElementById('comfortTarget').textContent =
           'Target Comfort: ' + d.cfg.comfort_sp.toFixed(1) + ' °F (Boiler On >= ' + d.cfg.boiler_on.toFixed(0) + ' °F)';
+
+        document.getElementById('outdoorTemp').textContent =
+          d.outdoor_valid ? (d.outdoor_f.toFixed(1) + ' °F') : '-- °F';
+        document.getElementById('outdoorSource').textContent =
+          d.bus.sim_bus ? 'Simulated' : 'ABCD 00:03:1E';
 
         document.getElementById('ionSpBig').textContent = d.ion_heat_sp_f.toFixed(1) + ' °F';
         const spPill = document.getElementById('ionSpStatus');
@@ -1145,6 +1156,10 @@ static const char HOME_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
       align-items: center;
     }
     .room-now {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-items: end;
       text-align: center;
       padding: 6px 0 14px;
       border-bottom: 1px solid var(--border);
@@ -1279,8 +1294,14 @@ static const char HOME_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         <span id="fanBadge" style="color:#cbd5e1;">--</span>
       </div>
       <div class="room-now">
-        <div class="room-now-val" id="roomTemp">--.-&deg;F</div>
-        <div class="room-now-lbl">Current Room</div>
+        <div>
+          <div class="room-now-val" id="roomTemp">--.-&deg;F</div>
+          <div class="room-now-lbl">Current Room</div>
+        </div>
+        <div>
+          <div class="room-now-val" id="outdoorTemp" style="font-size:2.1rem;color:var(--accent);">--.-&deg;F</div>
+          <div class="room-now-lbl">Outside Temp</div>
+        </div>
       </div>
       <div class="sp-row">
         <button class="sp-btn" type="button" onclick="stepSetpoint(-0.5)" aria-label="Decrease desired room temperature">&minus;</button>
@@ -1370,6 +1391,8 @@ static const char HOME_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         document.getElementById('stateBadge').textContent = d.ctrl_state;
         document.getElementById('stateDot').style.background = d.led_hex || '#9ca3af';
         document.getElementById('roomTemp').textContent = d.room_f.toFixed(1) + '°F';
+        document.getElementById('outdoorTemp').textContent =
+          d.outdoor_valid ? (d.outdoor_f.toFixed(1) + '°F') : '--.-°F';
         document.getElementById('fanBadge').textContent = 'Fan: ' + d.fan_mode;
         document.getElementById('supplyTemp').textContent = d.supply_f.toFixed(1) + '°F';
         document.getElementById('returnTemp').textContent = d.return_f.toFixed(1) + '°F';
@@ -1430,6 +1453,8 @@ static void handleApiStatus() {
              "\"return_f\":%.1f,"
              "\"delta_t_f\":%.1f,"
              "\"room_f\":%.1f,"
+             "\"outdoor_f\":%.1f,"
+             "\"outdoor_valid\":%s,"
              "\"ion_heat_sp_f\":%.1f,"
              "\"fan_mode\":\"%s\","
              "\"furnace_stage\":\"%s\","
@@ -1488,6 +1513,8 @@ static void handleApiStatus() {
              ws.return_temp_f,
              ws.delta_t_f,
              bt.room_temp_f,
+             bt.outdoor_temp_f,
+             bt.outdoor_temp_valid ? "true" : "false",
              bt.ion_heat_setpoint_f,
              AbcdBusDriver::fanModeToName(bt.ion_fan_mode),
              AbcdBusDriver::stageToName(bt.furnace_stage),
@@ -1543,7 +1570,7 @@ static void handleApiConfig() {
     }
     if (s_server.hasArg("fan_speed")) {
         const int f = s_server.arg("fan_speed").toInt();
-        if (f >= 1 && f <= 3) cfg.target_fan_speed = static_cast<AbcdFanMode>(f);
+        if (f >= 0 && f <= 3) cfg.target_fan_speed = static_cast<AbcdFanMode>(f);
     }
 
     g_controller.updateConfig(cfg, true);
@@ -1560,6 +1587,9 @@ static void handleApiSim() {
     }
     if (s_server.hasArg("room_f")) {
         g_abcdBus.setSimulatedRoomTempF(s_server.arg("room_f").toFloat());
+    }
+    if (s_server.hasArg("oat_f")) {
+        g_abcdBus.setSimulatedOutdoorTempF(s_server.arg("oat_f").toFloat());
     }
     if (s_server.hasArg("ion_sp_f")) {
         g_abcdBus.setSimulatedIonSetpointF(s_server.arg("ion_sp_f").toFloat());

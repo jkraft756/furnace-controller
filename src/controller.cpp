@@ -39,10 +39,10 @@ void FurnaceController::loadFromNvs() {
     m_config.boiler_off_f            = prefs.getFloat("boiler_off", 130.0f);
     m_config.comfort_setpoint_f      = prefs.getFloat("comfort_sp", 70.0f);
 
-    const uint8_t fanVal   = prefs.getUChar("fan_spd", static_cast<uint8_t>(AbcdFanMode::MED_SPEED));
-    m_config.target_fan_speed = (fanVal >= 1 && fanVal <= 3)
+    const uint8_t fanVal   = prefs.getUChar("fan_spd", static_cast<uint8_t>(AbcdFanMode::AUTO));
+    m_config.target_fan_speed = (fanVal <= 3)
                                     ? static_cast<AbcdFanMode>(fanVal)
-                                    : AbcdFanMode::MED_SPEED;
+                                    : AbcdFanMode::AUTO;
     prefs.end();
 }
 
@@ -141,6 +141,41 @@ void FurnaceController::applyStatusLed(bool pulseBright) {
     }
 }
 
+static constexpr uint32_t WOOD_STAGE_DOWN_DWELL_MS = 15000UL;
+
+static AbcdFanMode computeDesiredWoodFanSpeed(AbcdFanMode currentSpeed,
+                                              int roomTenths,
+                                              int spTenths,
+                                              AbcdFanMode configuredSpeed) {
+    if (configuredSpeed != AbcdFanMode::AUTO) {
+        if (currentSpeed == AbcdFanMode::AUTO) {
+            return (roomTenths <= spTenths - 1) ? configuredSpeed : AbcdFanMode::AUTO;
+        }
+        return (roomTenths >= spTenths + 1) ? AbcdFanMode::AUTO : configuredSpeed;
+    }
+
+    switch (currentSpeed) {
+        case AbcdFanMode::AUTO:
+            if (roomTenths <= spTenths - 3)      return AbcdFanMode::HIGH_SPEED;
+            if (roomTenths <= spTenths - 2)      return AbcdFanMode::MED_SPEED;
+            if (roomTenths <= spTenths - 1)      return AbcdFanMode::LOW_SPEED;
+            return AbcdFanMode::AUTO;
+        case AbcdFanMode::LOW_SPEED:
+            if (roomTenths <= spTenths - 3)      return AbcdFanMode::HIGH_SPEED;
+            if (roomTenths <= spTenths - 2)      return AbcdFanMode::MED_SPEED;
+            if (roomTenths >= spTenths + 1)      return AbcdFanMode::AUTO;
+            return AbcdFanMode::LOW_SPEED;
+        case AbcdFanMode::MED_SPEED:
+            if (roomTenths <= spTenths - 3)      return AbcdFanMode::HIGH_SPEED;
+            if (roomTenths >= spTenths)          return AbcdFanMode::LOW_SPEED;
+            return AbcdFanMode::MED_SPEED;
+        case AbcdFanMode::HIGH_SPEED:
+            if (roomTenths >= spTenths)          return AbcdFanMode::LOW_SPEED;
+            return AbcdFanMode::HIGH_SPEED;
+    }
+    return AbcdFanMode::AUTO;
+}
+
 void FurnaceController::transitionTo(ControllerState nextState, const char* reason) {
     if (m_state == nextState) {
         return;
@@ -149,6 +184,12 @@ void FurnaceController::transitionTo(ControllerState nextState, const char* reas
     const ControllerState prev = m_state;
     m_state          = nextState;
     m_stateEnteredMs = millis();
+
+    if (prev == ControllerState::WOOD_BLOWER_HEATING &&
+        nextState != ControllerState::WOOD_BLOWER_HEATING) {
+        m_activeWoodFanSpeed = AbcdFanMode::AUTO;
+        m_woodStageChangedMs = millis();
+    }
 
     Serial.printf("[CTRL STATE] %u -> %s (%s)\n",
                   (unsigned)prev, getStateName(), reason ? reason : "");
@@ -162,7 +203,7 @@ void FurnaceController::transitionTo(ControllerState nextState, const char* reas
                                               "Boiler Hot & Room Satisfied -> Fan AUTO");
             break;
         case ControllerState::WOOD_BLOWER_HEATING:
-            g_abcdBus.sendCoControllerCommand(m_config.target_fan_speed,
+            g_abcdBus.sendCoControllerCommand(m_activeWoodFanSpeed,
                                               "Boiler Hot & Room Calling -> ECM Blower ON");
             break;
         case ControllerState::BOILER_COLD_COASTING:
@@ -218,24 +259,51 @@ void FurnaceController::evaluateStateMachine() {
     }
 
     // 2. CASE A: Wood Boiler Water is HOT (>= threshold)
-    //    -> Cycle ECM Blower to maintain Comfort Setpoint
+    //    -> Cycle / stage ECM Blower to maintain Comfort Setpoint
     if (m_boilerHotLatched) {
         if (isSimMode) {
             g_abcdBus.setSimulatedIonSetpointF(64.0f);
         }
-        if (m_state == ControllerState::WOOD_BLOWER_HEATING) {
-            if (roomTempF >= (m_config.comfort_setpoint_f + 0.5f)) {
-                transitionTo(ControllerState::WOOD_ACTIVE_STANDBY, "Room Reached Comfort Setpoint + 0.5F");
-            } else if (g_abcdBus.getTelemetry().ion_fan_mode != m_config.target_fan_speed ||
-                       g_abcdBus.getLastBusCmdFanMode() != m_config.target_fan_speed) {
-                g_abcdBus.sendCoControllerCommand(m_config.target_fan_speed,
-                                                  "Enforce Wood Mode Blower Speed");
+
+        const int roomTenths = static_cast<int>(lroundf(roomTempF * 10.0f));
+        const int spTenths   = static_cast<int>(lroundf(m_config.comfort_setpoint_f * 10.0f));
+        const AbcdFanMode desiredSpeed =
+            computeDesiredWoodFanSpeed(m_activeWoodFanSpeed, roomTenths, spTenths, m_config.target_fan_speed);
+
+        const uint8_t curVal = static_cast<uint8_t>(m_activeWoodFanSpeed);
+        const uint8_t nxtVal = static_cast<uint8_t>(desiredSpeed);
+        const uint32_t nowMs = millis();
+        bool stageChanged = false;
+
+        if (nxtVal > curVal) {
+            m_activeWoodFanSpeed = desiredSpeed;
+            m_woodStageChangedMs = nowMs;
+            stageChanged = true;
+        } else if (nxtVal < curVal) {
+            if ((m_woodStageChangedMs != 0) && ((nowMs - m_woodStageChangedMs) >= WOOD_STAGE_DOWN_DWELL_MS)) {
+                m_activeWoodFanSpeed = desiredSpeed;
+                m_woodStageChangedMs = nowMs;
+                stageChanged = true;
             }
-        } else {
-            if (roomTempF < m_config.comfort_setpoint_f) {
-                transitionTo(ControllerState::WOOD_BLOWER_HEATING, "Boiler Hot & Room < Comfort Setpoint");
+        }
+
+        if (m_activeWoodFanSpeed == AbcdFanMode::AUTO) {
+            if (m_state == ControllerState::WOOD_BLOWER_HEATING) {
+                transitionTo(ControllerState::WOOD_ACTIVE_STANDBY, "Room Reached Comfort Setpoint + 0.1F");
             } else {
                 transitionTo(ControllerState::WOOD_ACTIVE_STANDBY, "Boiler Hot & Room >= Comfort Setpoint");
+            }
+        } else {
+            if (m_state != ControllerState::WOOD_BLOWER_HEATING) {
+                transitionTo(ControllerState::WOOD_BLOWER_HEATING, "Boiler Hot & Room < Comfort Setpoint");
+            } else if (stageChanged ||
+                       g_abcdBus.getTelemetry().ion_fan_mode != m_activeWoodFanSpeed ||
+                       g_abcdBus.getLastBusCmdFanMode() != m_activeWoodFanSpeed) {
+                g_abcdBus.sendCoControllerCommand(m_activeWoodFanSpeed,
+                                                  "Enforce Wood Mode Blower Speed");
+                if (stageChanged && g_abcdBus.isSimBusEnabled()) {
+                    g_abcdBus.injectSimulatedCycle();
+                }
             }
         }
         return;
@@ -267,11 +335,15 @@ void FurnaceController::evaluateStateMachine() {
 
 void FurnaceController::loop() {
     const uint32_t now = millis();
+    const AbcdFanMode desiredFanMode =
+        (m_state == ControllerState::WOOD_BLOWER_HEATING)
+            ? m_activeWoodFanSpeed
+            : m_config.target_fan_speed;
     const bool activeBlowerOverride =
         (m_state == ControllerState::WOOD_BLOWER_HEATING || m_state == ControllerState::MANUAL_OVERRIDE);
     const bool needPromptReassert =
         activeBlowerOverride &&
-        (g_abcdBus.getLastBusCmdFanMode() != m_config.target_fan_speed) &&
+        (g_abcdBus.getLastBusCmdFanMode() != desiredFanMode) &&
         (g_abcdBus.isUrgentCounterCmdReady() || (g_abcdBus.getBusIdleMs() >= 45UL));
 
     if (needPromptReassert || (now - m_lastEvalMs >= 1000UL)) {
