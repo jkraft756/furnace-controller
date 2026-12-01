@@ -323,7 +323,7 @@ static const char SYSTEM_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
       <div class="card">
         <div class="label">Outdoor Temp</div>
         <div class="value" id="outdoorTemp">-- °F</div>
-        <div class="subvalue" id="outdoorSource">ABCD 00:03:1E</div>
+        <div class="subvalue" id="outdoorSource">ABCD 00:03:02</div>
       </div>
       <div class="card">
         <div class="label">Heil G96CTN ECM Blower</div>
@@ -694,7 +694,7 @@ static const char SYSTEM_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         document.getElementById('outdoorTemp').textContent =
           d.outdoor_valid ? (d.outdoor_f.toFixed(1) + ' °F') : '-- °F';
         document.getElementById('outdoorSource').textContent =
-          d.bus.sim_bus ? 'Simulated' : 'ABCD 00:03:1E';
+          d.bus.sim_bus ? 'Simulated' : 'ABCD 00:03:02';
 
         document.getElementById('ionSpBig').textContent = d.ion_heat_sp_f.toFixed(1) + ' °F';
         const spPill = document.getElementById('ionSpStatus');

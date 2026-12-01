@@ -493,15 +493,21 @@ void AbcdBusDriver::decodeAndRecordFrame(const uint8_t* buf, size_t len, bool is
                          (unsigned)payload[0], (unsigned)payload[1], (unsigned)payload[2]);
             }
         }
-        // Table 00:03:02 -> Furnace Configuration / Profile
+        // Table 00:03:02 -> Furnace Configuration / Profile & Outdoor Air Temperature
         else if (rec.table_id[0] == 0x00 && rec.table_id[1] == 0x03 && rec.table_id[2] == 0x02) {
             if (rec.func == FUNC_READ) {
                 snprintf(rec.summary, sizeof(rec.summary), "Poll Furnace Config (00:03:02)");
             } else if (rec.func == FUNC_ACK_RESPONSE && payloadLen >= 4) {
+                const int16_t rawOat16 = static_cast<int16_t>((static_cast<uint16_t>(payload[2]) << 8) | payload[3]);
+                const float oatF = rawOat16 / 16.0f;
+                if (oatF >= -60.0f && oatF <= 140.0f) {
+                    m_telemetry.outdoor_temp_f     = oatF;
+                    m_telemetry.outdoor_temp_valid = true;
+                    m_telemetry.last_update_ms     = rec.timestamp_ms;
+                }
                 snprintf(rec.summary, sizeof(rec.summary),
-                         "Furnace Config (00:03:02): Mode=0x%02X Cap=0x%02X Flags=0x%02X%02X",
-                         (unsigned)payload[0], (unsigned)payload[1],
-                         (unsigned)payload[2], (unsigned)payload[3]);
+                         "Furnace Config (00:03:02): Mode=0x%02X Cap=0x%02X OAT=%.1fF",
+                         (unsigned)payload[0], (unsigned)payload[1], oatF);
             }
         }
         // Table 00:03:04 -> Furnace Timers / Status
@@ -639,21 +645,6 @@ void AbcdBusDriver::decodeAndRecordFrame(const uint8_t* buf, size_t len, bool is
                 snprintf(rec.summary, sizeof(rec.summary),
                          "Heil ECM Motor (00:03:16): Stg=%u | %u CFM @ %u RPM",
                          (unsigned)activeStg, (unsigned)targetCfm, (unsigned)blowerRpm);
-            }
-        }
-        // Table 00:03:1E -> Outdoor Air Temperature (tenths of °F, signed 16-bit big-endian)
-        else if (rec.table_id[0] == 0x00 && rec.table_id[1] == 0x03 && rec.table_id[2] == 0x1E) {
-            if (rec.func == FUNC_READ) {
-                snprintf(rec.summary, sizeof(rec.summary), "Poll Outdoor Temp (00:03:1E)");
-            } else if (rec.func == FUNC_ACK_RESPONSE && payloadLen >= 2) {
-                const int16_t rawTenths = static_cast<int16_t>((static_cast<uint16_t>(payload[0]) << 8) | payload[1]);
-                const float oatF = rawTenths / 10.0f;
-                if (oatF >= -60.0f && oatF <= 140.0f) {
-                    m_telemetry.outdoor_temp_f     = oatF;
-                    m_telemetry.outdoor_temp_valid = true;
-                    m_telemetry.last_update_ms     = rec.timestamp_ms;
-                }
-                snprintf(rec.summary, sizeof(rec.summary), "Outdoor Temp (00:03:1E): %.1fF", oatF);
             }
         }
         // Table 00:3B:01 -> Zone 1 Fan Mode & Heat Setpoint Configuration
