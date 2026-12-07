@@ -10,6 +10,7 @@
 #include "controller.h"
 #include "network_mgr.h"
 #include "web_portal.h"
+#include "telemetry_client.h"
 
 static uint32_t g_tick            = 0;
 static uint32_t g_lastHeartbeatMs = 0;
@@ -97,6 +98,7 @@ static void handleSerialCliLine(String cmd) {
         Serial.println("  probe read <t0> <t1> <t2>            : Send FUNC_READ to Ion Thermostat (0x2001) as 0x9201");
         Serial.println("  probe write <t0> <t1> <t2> <b0> [..] : Send FUNC_WRITE to Ion Thermostat (0x2001) as 0x9201");
         Serial.println("  probe scan                           : Probe key Ion tables (00:3B:01..03, 00:04:03, 00:04:09)");
+        Serial.println("  telemetry [send]    : Print BigQuery telemetry status (or 'telemetry send' to POST now)");
         Serial.println("  reboot              : Schedule a clean ESP32-S3 soft reboot");
         Serial.println("-------------------------------------\n");
     } else if (cmd.equalsIgnoreCase("status")) {
@@ -144,6 +146,19 @@ static void handleSerialCliLine(String cmd) {
         g_netMgr.setManualApOverride(true);
     } else if (cmd.equalsIgnoreCase("ap off")) {
         g_netMgr.setManualApOverride(false);
+    } else if (cmd.equalsIgnoreCase("telemetry")) {
+        const TelemetryStatus ts = g_telemetryClient.getStatus();
+        Serial.println("\n--- BigQuery Telemetry Status ---");
+        Serial.printf("  Enabled          : %s\n", ts.enabled ? "YES" : "NO");
+        Serial.printf("  Sent / Failed    : %lu / %lu\n",
+                      (unsigned long)ts.sent_count, (unsigned long)ts.fail_count);
+        Serial.printf("  Last HTTP Code   : %d\n", ts.last_http_code);
+        Serial.printf("  Last Attempt/OK  : %lu ms / %lu ms\n",
+                      (unsigned long)ts.last_attempt_ms, (unsigned long)ts.last_success_ms);
+        Serial.printf("  Last Error       : %s\n\n", ts.last_error[0] ? ts.last_error : "(none)");
+    } else if (cmd.equalsIgnoreCase("telemetry send")) {
+        g_telemetryClient.sendNow();
+        Serial.println("[CLI] Triggered immediate BigQuery telemetry send.");
     } else if (cmd.equalsIgnoreCase("reboot")) {
         Serial.println("[CLI] Rebooting ESP32-S3...");
         g_netMgr.scheduleReboot(200);
@@ -297,6 +312,7 @@ void setup() {
     printHardwareBanner();
     g_netMgr.begin();
     g_webPortal.begin();
+    g_telemetryClient.begin();
 
     Serial.println("  Serial CLI Ready : Type 'help' for interactive bench commands");
     Serial.println("------------------------------------------------------------------------------");

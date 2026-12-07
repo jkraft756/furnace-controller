@@ -1,6 +1,12 @@
 # Local secrets (Wi-Fi / MQTT credentials)
 include/secrets.h
 
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
 # PlatformIO build artifacts
 .pio/
 .pioenvs/
